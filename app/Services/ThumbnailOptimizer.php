@@ -103,8 +103,7 @@ class ThumbnailOptimizer
         if ($angle !== 0) {
             $rotated = imagerotate($src, $angle, 0);
             if ($rotated) {
-                imagedestroy($src);
-                $src = $rotated;
+                $src = $rotated; // the old GdImage is freed automatically (imagedestroy() is deprecated since PHP 8.5)
             }
         }
 
@@ -123,8 +122,8 @@ class ThumbnailOptimizer
         $ok = imagejpeg($dst, null, self::JPEG_QUALITY);
         $data = (string) ob_get_clean();
 
-        imagedestroy($src);
-        imagedestroy($dst);
+        // GdImage objects are freed automatically (imagedestroy() is a no-op since PHP 8.0, deprecated in 8.5).
+        unset($src, $dst);
 
         if (!$ok || $data === '') {
             return null;
