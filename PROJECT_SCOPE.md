@@ -96,7 +96,7 @@ users 1─* client_notes     (added_by; NULL = note came from client portal)
 ```
 
 ### `Post` highlights
-- **Fields:** `client_id`, `created_by`, `post_type` (standard/carousel/video), `caption`, `webpage_url`, per-platform captions (`facebook_message`, `instagram_message`, `linkedin_message`, `twitter_message`, `tiktok_message`, `youtube_message`), Google Business fields (`google_*`, `offer_*`, `event_*`), `platforms` (JSON), `scheduled_at`, `published_at`, `status`, `approval_status`, `approved_by`, `approved_at`.
+- **Fields:** `client_id`, `created_by`, `post_type` (standard/carousel/video), `caption`, `webpage_url`, per-platform captions (`facebook_message`, `instagram_message`, `linkedin_message`, `twitter_message`, `tiktok_message`, `youtube_message`), Google Business fields (`google_*`, `offer_*`, `event_*`), `platforms` (JSON), `scheduled_at`, `published_at`, `status`, `approval_status`, `approved_by`, `approved_at`, `thumbnail_path` (nullable video cover; not mass-assignable — set only by `PostController::storeThumbnail()`).
 - **Helpers:** `canEdit()`, `canDelete()` (**returns `true` for all statuses** — admins can delete any post), `getStatusBadgeAttribute()`, `getStatusLabelAttribute()`, plus status scopes.
 
 ### `Client` highlights
@@ -116,6 +116,9 @@ users 1─* client_notes     (added_by; NULL = note came from client portal)
 ### Posts (`PostController`, `resources/views/posts/`)
 - List with filter (status/client/date), search (caption/message), sort, pagination.
 - Create/edit with per-platform captions, media upload (images or MP4/MOV video, carousel up to 10 images), Google Business Profile subform, scheduling.
+- **Video thumbnail (optional cover image)** on video posts: JPG/PNG/WebP, max 5 MB, min 300×300 px, recommended 1080×1920 (9:16). Big uploads are shrunk server-side by `App\Services\ThumbnailOptimizer` (GD; fits within 720×1280 / 1280×720, re-encoded as JPEG q82, EXIF rotation baked in; falls back to storing the original if GD/EXIF is missing or the image can't be processed). Stored in `posts.thumbnail_path`; shown in the Posts list, admin/team dashboards and as the `poster` of the video player (post page + client portal). Without one (or if it fails to load) a dark "Video" placeholder is used. Edit page supports replace / remove; the file is deleted on replace, remove and post delete.
+- Deleting a post, or removing a media file on the edit page, deletes the real files from the `public` disk (`storage/app/public/uploads/posts/{id}`). Before this fix the code unlinked `public_path($file_path)`, which never matched, so every deleted post/media left its files (often 20–70 MB videos) on disk forever.
+- List/grid views never embed a `<video>` (that made the browser download the start of every full video file — tens of MB per Posts page); they use `partials/video-thumb`. The portal feed player (`partials/video-player` with `lazy`) only fetches video metadata when it nears the viewport.
 - Detail page (`show`) with feedback thread and workflow buttons.
 - Media streaming via `VideoStreamController` (HTTP Range support for seeking).
 

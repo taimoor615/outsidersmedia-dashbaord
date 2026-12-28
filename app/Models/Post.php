@@ -148,6 +148,22 @@ class Post extends Model
         return true;
     }
 
+    /**
+     * Public URL of the uploaded cover image, or null.
+     *
+     * Only VIDEO posts ever expose a thumbnail; every view falls back to the
+     * "video placeholder" when this is null. (thumbnail_path is deliberately not
+     * mass-assignable: it is only set by PostController::storeThumbnail().)
+     */
+    public function getThumbnailUrlAttribute(): ?string
+    {
+        if ($this->post_type !== 'video' || empty($this->thumbnail_path)) {
+            return null;
+        }
+
+        return asset('storage/' . $this->thumbnail_path);
+    }
+
     public function getStatusBadgeAttribute(): string
     {
         return match($this->status) {

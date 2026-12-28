@@ -2,6 +2,14 @@
     Custom Video Player Partial
     Usage: @include('partials.video-player', ['src' => $media->stream_url, 'type' => $media->mime_type])
 
+    Optional 'poster' => $post->thumbnail_url : the uploaded cover image, shown before playback starts.
+    Without it the browser shows the video's first frame (or black until metadata has loaded).
+
+    Optional 'lazy' => true (use on pages that list MANY players, e.g. the client portal feed):
+    the <video> starts with preload="none" and only fetches its metadata / first frame once the
+    player is within ~400px of the viewport, so a feed no longer downloads every video up-front.
+    Default (single-video pages) is unchanged: preload="metadata" immediately.
+
     Video is served via VideoStreamController which sends proper Accept-Ranges /
     Content-Range headers — this is what makes browser seeking (click-to-seek,
     drag-to-seek) work correctly.
@@ -12,14 +20,19 @@
 </style>
 @endonce
 
-@php $vpId = uniqid('vp'); @endphp
+@php
+    $vpId   = uniqid('vp');
+    $vpLazy = (bool) ($lazy ?? false);
+    $vpPoster = $poster ?? null;
+@endphp
 
 <div id="vp-{{ $vpId }}"
      style="position:relative;aspect-ratio:9/16;max-width:320px;margin:0 auto;background:#000;border-radius:12px;overflow:hidden;-webkit-user-select:none;user-select:none;box-shadow:0 4px 20px rgba(0,0,0,0.4);">
 
     {{-- Video — NO native controls; pointer-events:none so our UI owns all input --}}
     <video id="vp-vid-{{ $vpId }}"
-           preload="metadata"
+           preload="{{ $vpLazy ? 'none' : 'metadata' }}"
+           @if($vpPoster) poster="{{ $vpPoster }}" @endif
            playsinline
            style="display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;">
         <source src="{{ $src }}" type="{{ $type ?? 'video/mp4' }}">
@@ -371,6 +384,28 @@
         ctrlEl.style.opacity   = '1';
         centerEl.style.opacity = '1';
     });
+
+    /* ── Lazy metadata loading (only when 'lazy' => true was passed) ──
+       Starts with preload="none"; fetch metadata / first frame only once the player is
+       near the viewport. Never interrupts a video that is already playing or loaded. */
+    function loadMeta() {
+        if (vid.preload === 'metadata' || vid.readyState > 0 || !vid.paused) return;
+        vid.preload = 'metadata';
+        vid.load();
+    }
+    if ({{ $vpLazy ? 'true' : 'false' }}) {
+        if ('IntersectionObserver' in window) {
+            var io = new IntersectionObserver(function (entries) {
+                if (entries.some(function (en) { return en.isIntersecting; })) {
+                    io.disconnect();
+                    loadMeta();
+                }
+            }, { rootMargin: '400px 0px' });
+            io.observe(shell);
+        } else {
+            loadMeta();
+        }
+    }
 
     syncIcons();
     redraw();
