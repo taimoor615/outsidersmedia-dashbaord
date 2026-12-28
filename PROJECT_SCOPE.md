@@ -181,7 +181,8 @@ users 1─* client_notes     (added_by; NULL = note came from client portal)
 ## 9. Scheduled Publishing
 
 - **Command:** `posts:publish-scheduled` (defined inline in `routes/console.php`) — finds posts where `status = scheduled` and `scheduled_at <= now()`, runs each through `SocialPublishService::publish()`.
-- **Schedule:** `Schedule::command('posts:publish-scheduled')->everyMinute()`. Requires an OS-level cron running `php artisan schedule:run` (and a queue worker for queued mail) to actually fire in production.
+- **Schedule:** `Schedule::call(fn () => Artisan::call('posts:publish-scheduled'))->everyMinute()` — deliberately **in-process**. The previous `Schedule::command(...)` spawns a child `php artisan` through Symfony Process (`proc_open`), which the Hostinger shared host disables, so on live `schedule:run` failed every minute ("The Process class relies on proc_open") and spilled ~1 error/minute into `laravel.log`. Still requires an OS-level cron (hPanel -> Cron Jobs) running `php artisan schedule:run` every minute (and a queue worker for queued mail) to fire in production. To reproduce locally: `php -d disable_functions=proc_open artisan schedule:run`.
+- Live note: the database currently holds no `scheduled`/`published` posts (all 487 visible posts are `draft` or `pending_client`), so enabling the scheduler flips nothing; once posts are scheduled, past-due ones become `published` with `published_at = now()` (status only — no real social posting yet).
 - **`SocialPublishService`:** on success sets `status = published` + `published_at`; on exception sets `status = failed`. **Per-platform publishing is currently stubbed (logs only) — no real social API calls yet.**
 
 ---

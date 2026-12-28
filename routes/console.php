@@ -30,4 +30,9 @@ Artisan::command('posts:publish-scheduled', function () {
     }
 })->purpose('Publish posts whose scheduled_at time has passed');
 
-Schedule::command('posts:publish-scheduled')->everyMinute();
+// Run the command IN-PROCESS via Schedule::call(). Schedule::command() spawns a child
+// "php artisan ..." through Symfony Process (proc_open), and the shared host disables proc_open,
+// so on live `schedule:run` failed every minute and posts were never published/logged.
+Schedule::call(fn () => Artisan::call('posts:publish-scheduled'))
+    ->name('posts:publish-scheduled')
+    ->everyMinute();
