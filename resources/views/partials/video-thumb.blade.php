@@ -38,7 +38,7 @@
 @else
 <div role="img" aria-label="Video post"
      style="{{ $vtBg }}position:relative;overflow:hidden;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-    <div style="width:56px;height:56px;border-radius:9999px;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;">
+    <div data-vt-play style="width:56px;height:56px;border-radius:9999px;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;transition:transform .15s ease;">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="margin-left:3px;"><path d="M8 5v14l11-7z"/></svg>
     </div>
     <span style="margin-top:8px;font-size:12px;font-weight:500;letter-spacing:.04em;opacity:.8;">Video</span>
@@ -49,9 +49,11 @@
          style="position:absolute;inset:-24px;width:calc(100% + 48px);height:calc(100% + 48px);object-fit:cover;filter:blur(18px) brightness(.55);">
     <img data-vt-layer src="{{ $vtSrc }}" alt="" loading="lazy" decoding="async" onerror="{{ $vtOnError }}"
          style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;">
-    <span data-vt-layer aria-hidden="true"
-          style="position:absolute;right:10px;bottom:10px;width:30px;height:30px;border-radius:9999px;background:rgba(0,0,0,.6);border:1.5px solid rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;pointer-events:none;">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" style="margin-left:2px;"><path d="M8 5v14l11-7z"/></svg>
+    {{-- centred play button on top of the cover, so it is obvious the card can be played --}}
+    <span data-vt-layer aria-hidden="true" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+        <span data-vt-play style="width:52px;height:52px;border-radius:9999px;background:rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;transition:transform .15s ease;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff" style="margin-left:3px;"><path d="M8 5v14l11-7z"/></svg>
+        </span>
     </span>
     @endif
 </div>
