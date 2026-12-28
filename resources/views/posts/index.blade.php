@@ -141,8 +141,17 @@
                     @if($firstMedia->isImage())
                     <img src="{{ $firstMedia->url }}" alt="Post media" class="w-full h-full object-cover">
                     @else
-                    {{-- Uploaded cover image, else a placeholder. Never a <video>: that downloads the start of every full video file --}}
-                    @include('partials.video-thumb', ['vtVariant' => 'card', 'vtSrc' => $post->thumbnail_url])
+                    {{-- Uploaded cover image, else a placeholder. Never a <video> in the grid (that downloads the start of every
+                         full video file); the video is only fetched when the card is clicked (lightbox below). --}}
+                    <div role="button" tabindex="0" class="w-full h-full cursor-pointer" title="Click to play"
+                         aria-label="Play video{{ $post->client?->name ? ' for ' . $post->client->name : '' }}"
+                         data-play-video
+                         data-video-src="{{ $firstMedia->stream_url }}"
+                         data-video-type="{{ $firstMedia->mime_type }}"
+                         data-video-poster="{{ $post->thumbnail_url }}"
+                         data-video-title="{{ $post->client?->name }}">
+                        @include('partials.video-thumb', ['vtVariant' => 'card', 'vtSrc' => $post->thumbnail_url])
+                    </div>
                     @endif
                 @else
                 <div class="flex items-center justify-center h-full">
@@ -275,5 +284,63 @@
     </div>
     @endif
 
+    {{-- Click-to-play video lightbox: the <video> element only exists while it is open, so nothing is downloaded
+         until someone clicks a video card, and closing it stops playback and cancels the download. --}}
+    <style>
+        [data-play-video]:focus-visible { outline: 3px solid #CD571B; outline-offset: -3px; }
+        [data-play-video]:hover [data-vt-play] { transform: scale(1.1); }
+    </style>
+    <div x-data="videoLightbox()" @keydown.escape.window="close()">
+        <template x-if="open">
+            <div role="dialog" aria-modal="true" :aria-label="title ? 'Video preview: ' + title : 'Video preview'"
+                 @click.self="close()"
+                 style="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;padding:16px;">
+                <div style="position:relative;display:inline-block;max-width:100%;">
+                    <button type="button" x-ref="close" @click="close()" aria-label="Close video"
+                            style="position:absolute;top:-14px;right:-14px;z-index:2;width:36px;height:36px;border-radius:9999px;border:2px solid #fff;background:#111827;color:#fff;font-size:22px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">&times;</button>
+                    <video x-ref="video" :src="src" :poster="poster || null" controls autoplay playsinline preload="auto"
+                           style="display:block;max-width:92vw;max-height:82vh;border-radius:12px;background:#000;"></video>
+                    <p x-show="title" x-text="title" style="margin-top:8px;color:#e5e7eb;font-size:13px;text-align:center;"></p>
+                </div>
+            </div>
+        </template>
+    </div>
+
 </div>
+
+<script>
+function videoLightbox() {
+    return {
+        open: false, src: '', poster: '', title: '', trigger: null,
+        init() {
+            document.addEventListener('click', (e) => {
+                const t = e.target.closest('[data-play-video]');
+                if (t) { e.preventDefault(); this.show(t); }
+            });
+            document.addEventListener('keydown', (e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-play-video]')) {
+                    e.preventDefault(); this.show(e.target);
+                }
+            });
+        },
+        show(el) {
+            this.trigger = el;
+            this.src = el.dataset.videoSrc;
+            this.poster = el.dataset.videoPoster || '';
+            this.title = el.dataset.videoTitle || '';
+            this.open = true;
+            document.body.style.overflow = 'hidden';
+            this.$nextTick(() => { if (this.$refs.close) this.$refs.close.focus(); });
+        },
+        close() {
+            if (!this.open) return;
+            const v = this.$refs.video;
+            if (v) { v.pause(); v.removeAttribute('src'); v.load(); }   // stop playback and cancel the download
+            this.open = false;
+            document.body.style.overflow = '';
+            this.$nextTick(() => { if (this.trigger) this.trigger.focus(); });
+        }
+    };
+}
+</script>
 @endsection
