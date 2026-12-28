@@ -289,6 +289,7 @@
     <style>
         [data-play-video]:focus-visible { outline: 3px solid #CD571B; outline-offset: -3px; }
         [data-play-video]:hover [data-vt-play] { transform: scale(1.1); }
+        @keyframes vlb-spin { to { transform: rotate(360deg); } }
     </style>
     <div x-data="videoLightbox()" @keydown.escape.window="close()">
         <template x-if="open">
@@ -299,7 +300,12 @@
                     <button type="button" x-ref="close" @click="close()" aria-label="Close video"
                             style="position:absolute;top:-14px;right:-14px;z-index:2;width:36px;height:36px;border-radius:9999px;border:2px solid #fff;background:#111827;color:#fff;font-size:22px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;">&times;</button>
                     <video x-ref="video" :src="src" :poster="poster || null" controls autoplay playsinline preload="auto"
+                           @loadstart="loading = true" @waiting="loading = true" @playing="loading = false" @canplay="loading = false" x-on:error="loading = false"
                            style="display:block;max-width:92vw;max-height:82vh;border-radius:12px;background:#000;"></video>
+                    {{-- buffering indicator (the file streams from the server, so the first seconds can take a moment) --}}
+                    <div x-show="loading" aria-hidden="true" style="position:absolute;left:0;right:0;top:0;bottom:56px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+                        <div style="width:44px;height:44px;border:4px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:9999px;animation:vlb-spin .8s linear infinite;"></div>
+                    </div>
                     <p x-show="title" x-text="title" style="margin-top:8px;color:#e5e7eb;font-size:13px;text-align:center;"></p>
                 </div>
             </div>
@@ -311,7 +317,7 @@
 <script>
 function videoLightbox() {
     return {
-        open: false, src: '', poster: '', title: '', trigger: null,
+        open: false, loading: false, src: '', poster: '', title: '', trigger: null,
         init() {
             document.addEventListener('click', (e) => {
                 const t = e.target.closest('[data-play-video]');
@@ -329,14 +335,22 @@ function videoLightbox() {
             this.poster = el.dataset.videoPoster || '';
             this.title = el.dataset.videoTitle || '';
             this.open = true;
+            this.loading = true;
             document.body.style.overflow = 'hidden';
-            this.$nextTick(() => { if (this.$refs.close) this.$refs.close.focus(); });
+            this.$nextTick(() => {
+                if (this.$refs.close) this.$refs.close.focus();
+                // Start playback as soon as there is data. The bare "autoplay" attribute waits until the browser
+                // thinks the WHOLE file can be played through, which on a big video / busy server looks like "nothing happens".
+                const v = this.$refs.video;
+                if (v) { const p = v.play(); if (p && p.catch) p.catch(() => { this.loading = false; }); }
+            });
         },
         close() {
             if (!this.open) return;
             const v = this.$refs.video;
             if (v) { v.pause(); v.removeAttribute('src'); v.load(); }   // stop playback and cancel the download
             this.open = false;
+            this.loading = false;
             document.body.style.overflow = '';
             this.$nextTick(() => { if (this.trigger) this.trigger.focus(); });
         }
