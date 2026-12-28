@@ -92,7 +92,7 @@
                     @if($media->isImage())
                     <img src="{{ $media->url }}" alt="Post media" class="w-full h-36 object-cover">
                     @else
-                    <video src="{{ $media->url }}" class="w-full h-36 object-cover" muted playsinline></video>
+                    <video src="{{ $media->url }}" @if($post->thumbnail_url) poster="{{ $post->thumbnail_url }}" @endif class="w-full h-36 object-cover" muted playsinline></video>
                     @endif
 
                     <!-- Type badge -->
@@ -204,6 +204,9 @@
                     </template>
                 </div>
             </div>
+
+            <!-- Optional video thumbnail (cover image) -->
+            @include('partials.video-thumbnail-field', ['vtfCurrentUrl' => $post->thumbnail_url])
 
             @else
             <!-- Image specs banner -->

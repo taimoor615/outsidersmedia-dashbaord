@@ -173,7 +173,7 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
                         </div>
                         @elseif($post->post_type === 'video')
                         {{-- Video: custom player --}}
-                        @include('partials.video-player', ['src' => $post->media->first()->stream_url, 'type' => $post->media->first()->mime_type])
+                        @include('partials.video-player', ['src' => $post->media->first()->stream_url, 'type' => $post->media->first()->mime_type, 'lazy' => true, 'poster' => $post->thumbnail_url])
                         @elseif($post->media->first()->isImage())
                         @php
                             $allPlatforms = implode(',', array_map('strtolower', $post->platforms ?? []));
@@ -187,7 +187,7 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
                         </div>
                         @else
                         {{-- Fallback video --}}
-                        @include('partials.video-player', ['src' => $post->media->first()->stream_url, 'type' => $post->media->first()->mime_type])
+                        @include('partials.video-player', ['src' => $post->media->first()->stream_url, 'type' => $post->media->first()->mime_type, 'lazy' => true, 'poster' => $post->thumbnail_url])
                         @endif
                     </div>
                     @endif

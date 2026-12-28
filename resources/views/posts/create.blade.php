@@ -364,6 +364,9 @@
                         </button>
                     </div>
                 </div>
+
+                <!-- Optional video thumbnail (cover image) -->
+                @include('partials.video-thumbnail-field', ['vtfGuard' => true])
             </div>
 
             <!-- Webpage URL -->
