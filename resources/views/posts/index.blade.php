@@ -141,7 +141,8 @@
                     @if($firstMedia->isImage())
                     <img src="{{ $firstMedia->url }}" alt="Post media" class="w-full h-full object-cover">
                     @else
-                    <video src="{{ $firstMedia->url }}" class="w-full h-full object-cover" muted playsinline></video>
+                    {{-- Uploaded cover image, else a placeholder. Never a <video>: that downloads the start of every full video file --}}
+                    @include('partials.video-thumb', ['vtVariant' => 'card', 'vtSrc' => $post->thumbnail_url])
                     @endif
                 @else
                 <div class="flex items-center justify-center h-full">

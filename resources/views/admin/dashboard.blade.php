@@ -266,7 +266,7 @@
                             @if($post->media->first()->isImage())
                             <img src="{{ $post->media->first()->url }}" alt="Post preview" class="w-16 h-16 rounded-lg object-cover flex-shrink-0">
                             @else
-                            <video src="{{ $post->media->first()->url }}" class="w-16 h-16 rounded-lg object-cover flex-shrink-0" muted playsinline></video>
+                            @include('partials.video-thumb', ['vtVariant' => 'thumb', 'vtClass' => 'w-16 h-16 rounded-lg', 'vtSrc' => $post->thumbnail_url])
                             @endif
                             @else
                             <div class="w-16 h-16 bg-gradient-to-br from-gray-200 to-gray-300 rounded-lg flex items-center justify-center flex-shrink-0">

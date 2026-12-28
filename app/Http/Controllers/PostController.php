@@ -6,11 +6,23 @@ use App\Models\Post;
 use App\Models\Client;
 use App\Models\PostMedia;
 use App\Notifications\PostActivityNotification;
+use App\Services\ThumbnailOptimizer;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class PostController extends Controller
 {
+    /**
+     * Validation for the optional video thumbnail (cover image):
+     * JPG / PNG / WebP, max 5 MB, at least 300 x 300 px. Recommended: 1080 x 1920 px (9:16).
+     * Big uploads are shrunk on the server (see ThumbnailOptimizer), so the limit only guards the upload itself.
+     */
+    private const THUMBNAIL_RULES = [
+        'bail', 'nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:min_width=300,min_height=300',
+    ];
+
     public function index(Request $request)
     {
         $query = Post::with(['client', 'creator', 'media', 'feedback']);
@@ -135,7 +147,12 @@ class PostController extends Controller
                     ? 'mimes:mp4,mov'
                     : 'mimes:jpg,jpeg,png,gif',
             ],
+            // Optional cover image, only used for video posts (see storeThumbnail()).
+            'thumbnail'         => self::THUMBNAIL_RULES,
         ], [
+            'thumbnail.mimes'      => 'Thumbnail must be a JPG, PNG, or WebP image.',
+            'thumbnail.max'        => 'Thumbnail must be 5 MB or smaller.',
+            'thumbnail.dimensions' => 'Thumbnail must be at least 300 × 300 px (recommended 1080 × 1920 px).',
             'platforms.*.in'  => 'One or more selected platforms are invalid.',
             'media.min'       => $postType === 'carousel' ? 'Carousel posts require at least 2 images.' : 'Please upload a file.',
             'media.max'       => $postType === 'carousel' ? 'Carousel posts allow a maximum of 10 images.' : 'Only one file is allowed for this post type.',
@@ -160,6 +177,10 @@ class PostController extends Controller
         $validated['created_by'] = auth()->id();
         $validated['status'] = 'draft';
 
+        // The thumbnail is stored separately (not a mass-assignable column).
+        $thumbnail = $request->file('thumbnail');
+        unset($validated['thumbnail']);
+
         // dd($validated);
         // exit;
 
@@ -168,6 +189,11 @@ class PostController extends Controller
         // Handle media uploads
         if ($request->hasFile('media')) {
             $this->handleMediaUploads($post, $request->file('media'));
+        }
+
+        // Optional cover image: video posts only (silently ignored for other types)
+        if ($post->post_type === 'video' && $thumbnail) {
+            $this->storeThumbnail($post, $thumbnail);
         }
 
 
@@ -252,17 +278,36 @@ class PostController extends Controller
                     ? 'mimes:mp4,mov'
                     : 'mimes:jpg,jpeg,png,gif',
             ],
+            // Optional cover image for video posts + "remove current thumbnail" flag
+            'thumbnail'         => self::THUMBNAIL_RULES,
+            'remove_thumbnail'  => 'nullable|boolean',
         ], [
+            'thumbnail.mimes'      => 'Thumbnail must be a JPG, PNG, or WebP image.',
+            'thumbnail.max'        => 'Thumbnail must be 5 MB or smaller.',
+            'thumbnail.dimensions' => 'Thumbnail must be at least 300 × 300 px (recommended 1080 × 1920 px).',
             'platforms.*.in' => 'One or more selected platforms are invalid.',
             'media.*.max'    => $postType === 'video' ? 'Video must be 100 MB or smaller.' : 'Images must be 10 MB or smaller.',
             'media.*.mimes'  => $postType === 'video' ? 'Video must be an MP4 or MOV file.' : 'Images must be JPG, PNG, or GIF.',
         ]);
+
+        $thumbnail = $request->file('thumbnail');
+        unset($validated['thumbnail'], $validated['remove_thumbnail']);
 
         $post->update($validated);
 
         // Handle new media uploads
         if ($request->hasFile('media')) {
             $this->handleMediaUploads($post, $request->file('media'));
+        }
+
+        // Cover image (video posts only): a new upload replaces the old one,
+        // otherwise "remove" clears it. Non-video posts never keep a thumbnail.
+        if ($post->post_type !== 'video') {
+            $this->clearThumbnail($post);
+        } elseif ($thumbnail) {
+            $this->storeThumbnail($post, $thumbnail);
+        } elseif ($request->boolean('remove_thumbnail')) {
+            $this->clearThumbnail($post);
         }
 
         return redirect()
@@ -283,12 +328,13 @@ class PostController extends Controller
                 ->with('error', 'This post cannot be deleted in its current state');
         }
 
-        // Delete media files
+        // Delete media files (they live on the "public" disk under storage/app/public,
+        // NOT under public_path() - the old unlink(public_path(...)) never matched anything)
         foreach ($post->media as $media) {
-            if (file_exists(public_path($media->file_path))) {
-                unlink(public_path($media->file_path));
-            }
+            Storage::disk('public')->delete($media->file_path);
         }
+
+        $this->clearThumbnail($post);
 
         $post->delete();
 
@@ -462,6 +508,52 @@ class PostController extends Controller
         }
     }
 
+    /**
+     * Save the optional video cover image on the public disk and point the post at it.
+     * The previous file (if any) is removed only after the new one is stored.
+     */
+    protected function storeThumbnail(Post $post, UploadedFile $file): void
+    {
+        if (!$file->isValid()) {
+            return;
+        }
+
+        $old = $post->thumbnail_path;
+        $dir = 'uploads/posts/' . $post->id;
+
+        // Shrink big uploads (best effort). If that isn't possible, the original file is stored as-is.
+        $path = null;
+        $optimized = app(ThumbnailOptimizer::class)->optimize($file);
+        if ($optimized) {
+            $candidate = $dir . '/' . Str::random(40) . '.' . $optimized['extension'];
+            if (Storage::disk('public')->put($candidate, $optimized['contents'])) {
+                $path = $candidate;
+            }
+        }
+        $path = $path ?: $file->store($dir, 'public');
+
+        if (!$path) {
+            return;
+        }
+
+        $post->forceFill(['thumbnail_path' => $path])->save();
+
+        if ($old && $old !== $path) {
+            Storage::disk('public')->delete($old);
+        }
+    }
+
+    /** Remove the cover image file and clear the column (no-op when none is set). */
+    protected function clearThumbnail(Post $post): void
+    {
+        if (!$post->thumbnail_path) {
+            return;
+        }
+
+        Storage::disk('public')->delete($post->thumbnail_path);
+        $post->forceFill(['thumbnail_path' => null])->save();
+    }
+
     public function deleteMedia(PostMedia $media)
     {
         $post = $media->post;
@@ -470,9 +562,7 @@ class PostController extends Controller
             return back()->with('error', 'Cannot delete media from this post');
         }
 
-        if (file_exists(public_path($media->file_path))) {
-            unlink(public_path($media->file_path));
-        }
+        Storage::disk('public')->delete($media->file_path);
 
         $media->delete();
 

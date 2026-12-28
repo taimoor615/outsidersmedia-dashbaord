@@ -81,7 +81,7 @@
                 @php
                     $firstMedia = $post->media->first();
                 @endphp
-                @include('partials.video-player', ['src' => $firstMedia->stream_url, 'type' => $firstMedia->mime_type])
+                @include('partials.video-player', ['src' => $firstMedia->stream_url, 'type' => $firstMedia->mime_type, 'poster' => $post->thumbnail_url])
                 @else
                 @php
                     $firstMedia = $post->media->first();
@@ -100,7 +100,7 @@
                     Click image to view full size
                 </p>
                 @else
-                @include('partials.video-player', ['src' => $firstMedia->stream_url, 'type' => $firstMedia->mime_type])
+                @include('partials.video-player', ['src' => $firstMedia->stream_url, 'type' => $firstMedia->mime_type, 'poster' => $post->thumbnail_url])
                 @endif
                 @endif
 

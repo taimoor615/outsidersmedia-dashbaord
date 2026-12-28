@@ -146,7 +146,7 @@
                         @if($post->media->first()->isImage())
                         <img src="{{ $post->media->first()->url }}" alt="Post" class="w-16 h-16 rounded-xl object-cover flex-shrink-0">
                         @else
-                        <video src="{{ $post->media->first()->url }}" class="w-16 h-16 rounded-xl object-cover flex-shrink-0" muted playsinline></video>
+                        @include('partials.video-thumb', ['vtVariant' => 'thumb', 'vtClass' => 'w-16 h-16 rounded-xl', 'vtSrc' => $post->thumbnail_url])
                         @endif
                         @else
                         <div class="w-16 h-16 bg-gray-200 rounded-xl flex items-center justify-center">
@@ -231,7 +231,7 @@
                         @if($post->media->first()->isImage())
                         <img src="{{ $post->media->first()->url }}" alt="Post" class="w-20 h-20 rounded-xl object-cover flex-shrink-0">
                         @else
-                        <video src="{{ $post->media->first()->url }}" class="w-20 h-20 rounded-xl object-cover flex-shrink-0" muted playsinline></video>
+                        @include('partials.video-thumb', ['vtVariant' => 'thumb', 'vtClass' => 'w-20 h-20 rounded-xl', 'vtSrc' => $post->thumbnail_url])
                         @endif
                         @else
                         <div class="w-20 h-20 bg-gray-200 rounded-xl flex items-center justify-center flex-shrink-0">
