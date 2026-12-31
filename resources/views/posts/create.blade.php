@@ -17,7 +17,7 @@
         <p class="mt-1 sm:mt-2 text-gray-600 text-sm sm:text-base">Create engaging social media content for your clients</p>
     </div>
 
-    <form action="{{ route('posts.store') }}" method="POST" enctype="multipart/form-data" x-data="postForm({{ \Illuminate\Support\Js::from($clientNetworks) }})" class="space-y-8">
+    <form action="{{ route('posts.store') }}" method="POST" enctype="multipart/form-data" data-ajax-post-form data-posts-url="{{ route('posts.index') }}" x-data="postForm({{ \Illuminate\Support\Js::from($clientNetworks) }}, {{ \Illuminate\Support\Js::from(['postType' => old('post_type'), 'client' => old('client_id'), 'platforms' => old('platforms', [])]) }})" class="space-y-8">
         @csrf
 
         <!-- Client Selection & Post Type -->
@@ -153,7 +153,7 @@
                     </span>
                     <span class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-[#b54c17] text-xs font-medium rounded-lg border border-orange-200">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
-                        Max 10 MB · JPG · PNG
+                        Max 10 MB · JPG · PNG · GIF · WebP
                     </span>
                 </div>
                 <div
@@ -161,8 +161,12 @@
                         dragging: false,
                         preview: null, fileName: '', fileSize: '',
                         handleFile(file) {
-                            if (!file || !file.type.startsWith('image/')) return;
-                            if (file.size > 10 * 1024 * 1024) { alert('Image must be 10 MB or smaller.'); document.getElementById('stdFileInput').value = ''; return; }
+                            if (!file) return;
+                            const inp = document.getElementById('stdFileInput');
+                            const chk = PostMedia.checkImage(file);
+                            // a rejected file must not stay in the hidden input (unless an earlier, valid image is still shown)
+                            if (!chk.ok) { alert(chk.message); if (!this.preview) inp.value = ''; return; }
+                            if (file.size > 10 * 1024 * 1024) { alert('Image must be 10 MB or smaller.'); if (!this.preview) inp.value = ''; return; }
                             const reader = new FileReader();
                             reader.onload = e => { this.preview = e.target.result; };
                             reader.readAsDataURL(file);
@@ -177,7 +181,7 @@
                     @dragleave="dragging = false"
                     @drop.prevent="dragging = false; handleFile($event.dataTransfer.files[0])"
                 >
-                    <input id="stdFileInput" type="file" name="media[]" accept="image/*" :disabled="postType !== 'standard'" hidden @change="handleFile($event.target.files[0])">
+                    <input id="stdFileInput" type="file" name="media[]" accept="image/jpeg,image/png,image/gif,image/webp" :disabled="postType !== 'standard'" hidden @change="handleFile($event.target.files[0])">
 
                     <!-- Drop zone (no preview yet) -->
                     <div x-show="!preview"
@@ -188,7 +192,7 @@
                         <svg class="w-12 h-12 mx-auto mb-3 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                         <p class="text-base font-semibold text-gray-700 mb-1">Drop your image here</p>
                         <p class="text-sm text-gray-500">or <span class="font-medium" style="color:#CD571B;">click to browse</span></p>
-                        <p class="text-xs text-gray-400 mt-2">JPG · PNG · WebP · Max 10 MB</p>
+                        <p class="text-xs text-gray-400 mt-2">JPG · PNG · GIF · WebP · Max 10 MB</p>
                     </div>
 
                     <!-- Preview (square aspect 1:1 matching 1080×1080) -->
@@ -234,16 +238,26 @@
                         dragging: false,
                         files: [],
                         addFiles(list) {
+                            const skipped = [];
+                            const accepted = [];
                             Array.from(list).forEach(f => {
-                                if (!f.type.startsWith('image/')) return;
-                                if (f.size > 10 * 1024 * 1024) { alert(f.name + ' is over 10 MB and was skipped.'); this.sync(); return; }
+                                const chk = PostMedia.checkImage(f);
+                                if (!chk.ok) { skipped.push(chk.message); return; }
+                                if (f.size > 10 * 1024 * 1024) { skipped.push(f.name + ' is over 10 MB and was skipped.'); return; }
+                                accepted.push(f);
+                            });
+                            // slide order = the order the files were chosen: every slot is reserved HERE, in that order, and the
+                            // preview is filled in when its reader finishes (readers finish in any order, which used to shuffle the slides)
+                            accepted.forEach(f => {
+                                const id = Date.now() + Math.random();
+                                this.files.push({ name: f.name, size: this.fmt(f.size), preview: '', id: id, file: f });
                                 const reader = new FileReader();
-                                reader.onload = e => {
-                                    this.files.push({ name: f.name, size: this.fmt(f.size), preview: e.target.result, id: Date.now() + Math.random(), file: f });
-                                    this.sync();
-                                };
+                                reader.onload = e => { const it = this.files.find(x => x.id === id); if (it) it.preview = e.target.result; };
                                 reader.readAsDataURL(f);
                             });
+                            // sync() also drops every skipped file from the hidden input
+                            this.sync();
+                            if (skipped.length) alert(skipped.join('\n\n'));
                         },
                         remove(id) { this.files = this.files.filter(f => f.id !== id); this.sync(); },
                         fmt(b) { return b > 1048576 ? (b/1048576).toFixed(1)+' MB' : (b/1024).toFixed(0)+' KB'; },
@@ -257,7 +271,7 @@
                     @dragleave="dragging = false"
                     @drop.prevent="dragging = false; addFiles($event.dataTransfer.files)"
                 >
-                    <input type="file" id="carouselInput" x-ref="carInput" name="media[]" accept="image/*" multiple hidden @change="addFiles($event.target.files)" :disabled="postType !== 'carousel'">
+                    <input type="file" id="carouselInput" x-ref="carInput" name="media[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden @change="addFiles($event.target.files)" :disabled="postType !== 'carousel'">
 
                     <!-- Drop zone -->
                     <div
@@ -271,7 +285,7 @@
                             Hold <kbd class="px-1.5 py-0.5 bg-gray-100 border border-gray-300 rounded text-xs font-mono">Ctrl</kbd> (Windows) or
                             <kbd class="px-1.5 py-0.5 bg-gray-100 border border-gray-300 rounded text-xs font-mono">⌘ Cmd</kbd> (Mac) to select multiple
                         </p>
-                        <p class="text-xs text-gray-400 mt-2">JPG · PNG · WebP · Max 10 MB each</p>
+                        <p class="text-xs text-gray-400 mt-2">JPG · PNG · GIF · WebP · Max 10 MB each</p>
                     </div>
 
                     <!-- Image grid preview (4:5 portrait aspect ratio) -->
@@ -285,7 +299,7 @@
                                 <div class="relative rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
                                     <!-- 4:5 portrait ratio matching 1080×1350 -->
                                     <div style="aspect-ratio:4/5;">
-                                        <img :src="f.preview" class="w-full h-full object-cover">
+                                        <img x-show="f.preview" :src="f.preview" class="w-full h-full object-cover">
                                     </div>
                                     <div class="p-2">
                                         <p class="text-xs text-gray-600 truncate font-medium" x-text="f.name"></p>
@@ -324,14 +338,23 @@
                     x-data="{
                         dragging: false,
                         file: null,
+                        error: '',
+                        warn: '',
                         addFile(f) {
-                            if (!f || !f.type.startsWith('video/')) return;
-                            if (f.size > 100 * 1024 * 1024) { alert('Video must be 100 MB or smaller.'); document.getElementById('vidFileInput').value = ''; return; }
+                            if (!f) return;
+                            if (window.PostMedia) window.PostMedia.clearServerError();
+                            const r = window.PostMedia ? window.PostMedia.checkVideo(f) : { ok: true };
+                            if (!r.ok) {
+                                this.error = r.message; this.warn = ''; this.file = null;
+                                document.getElementById('vidFileInput').files = new DataTransfer().files;
+                                return;
+                            }
+                            this.error = ''; this.warn = r.warning || '';
                             this.file = { name: f.name, size: f.size > 1048576 ? (f.size/1048576).toFixed(1)+' MB' : (f.size/1024).toFixed(0)+' KB', preview: URL.createObjectURL(f) };
                             const dt = new DataTransfer(); dt.items.add(f);
                             document.getElementById('vidFileInput').files = dt.files;
                         },
-                        remove() { this.file = null; const dt = new DataTransfer(); document.getElementById('vidFileInput').files = dt.files; }
+                        remove() { this.file = null; this.error = ''; this.warn = ''; if (window.PostMedia) window.PostMedia.clearServerError(); const dt = new DataTransfer(); document.getElementById('vidFileInput').files = dt.files; }
                     }"
                     @dragover.prevent="dragging = true"
                     @dragleave="dragging = false"
@@ -363,6 +386,9 @@
                             Remove
                         </button>
                     </div>
+                    <p x-show="error" x-text="error" role="alert" style="display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;"></p>
+                    <p x-show="warn &amp;&amp; file" x-text="warn" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:13px;"></p>
+                    <p data-error-for="media" role="alert" style="display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;"></p>
                 </div>
 
                 <!-- Optional video thumbnail (cover image) -->
@@ -376,6 +402,7 @@
                     type="url"
                     name="webpage_url"
                     placeholder="https://example.com"
+                    value="{{ old('webpage_url') }}"
                     class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#CD571B] focus:border-transparent"
                 >
                 <p class="mt-2 text-sm text-gray-500">Link to your website or landing page</p>
@@ -398,7 +425,7 @@
                         rows="4"
                         placeholder="Write your Facebook post..."
                         class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    ></textarea>
+                    >{{ old('facebook_message') }}</textarea>
                 </div>
 
                 <!-- Instagram -->
@@ -412,7 +439,7 @@
                         rows="4"
                         placeholder="Write your Instagram caption..."
                         class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-pink-500 focus:border-transparent"
-                    ></textarea>
+                    >{{ old('instagram_message') }}</textarea>
                 </div>
 
                 <!-- TikTok -->
@@ -427,7 +454,7 @@
                         rows="4"
                         placeholder="Write your TikTok description..."
                         class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-gray-500 focus:border-transparent"
-                    ></textarea>
+                    >{{ old('tiktok_message') }}</textarea>
                 </div>
 
                 <!-- YouTube -->
@@ -441,7 +468,7 @@
                         rows="4"
                         placeholder="Write your YouTube Short description..."
                         class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent"
-                    ></textarea>
+                    >{{ old('youtube_message') }}</textarea>
                 </div>
             </div>
         </div>
@@ -761,6 +788,18 @@
             </div>
         </div>
 
+        <!-- Server / upload errors: filled in by partials/post-form-uploader (or rendered here if the page was sent back without JS) -->
+        <div data-form-errors role="alert" style="{{ $errors->any() ? '' : 'display:none;' }}padding:14px 16px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;">
+            @if ($errors->any())
+                <strong>Your post was not saved. Please fix the following and try again:</strong>
+                <ul>
+                    @foreach ($errors->all() as $message)
+                        <li>{{ $message }}</li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+
         <!-- Action Buttons -->
         <div class="flex gap-4">
             <button
@@ -784,12 +823,13 @@
 </div>
 
 <script>
-function postForm(clientNetworks = {}) {
+function postForm(clientNetworks = {}, initial = {}) {
     return {
         clientNetworks: clientNetworks,
-        postType: 'standard',
-        selectedClient: '',
-        platforms: [],
+        // `initial` = old() input, so the form keeps its post type / client / platforms if the server ever sends the page back
+        postType: initial.postType || 'standard',
+        selectedClient: initial.client || '',
+        platforms: initial.platforms || [],
         googlePostType: 'whats_new',
         googleButton: 'none',
         showOfferTime: false,
@@ -813,4 +853,6 @@ function postForm(clientNetworks = {}) {
     }
 }
 </script>
+
+@include('partials.post-form-uploader')
 @endsection

@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PostController extends Controller
 {
@@ -136,7 +137,8 @@ class PostController extends Controller
             'platforms.*'       => 'required|string|in:facebook,instagram,linkedin,twitter,tiktok,youtube,google',
             'scheduled_at'      => 'nullable|date|after_or_equal:today',
             'media'             => [
-                'nullable', 'array',
+                // a video post without a video makes no sense (and happens when a rejected file was cleared and the form re-sent)
+                $postType === 'video' ? 'required' : 'nullable', 'array',
                 $postType === 'carousel' ? 'min:2' : 'min:1',
                 $postType === 'carousel' ? 'max:10' : 'max:1',
             ],
@@ -145,7 +147,7 @@ class PostController extends Controller
                 $postType === 'video' ? 'max:102400' : 'max:10240',
                 $postType === 'video'
                     ? 'mimes:mp4,mov'
-                    : 'mimes:jpg,jpeg,png,gif',
+                    : 'mimes:jpg,jpeg,png,gif,webp',
             ],
             // Optional cover image, only used for video posts (see storeThumbnail()).
             'thumbnail'         => self::THUMBNAIL_RULES,
@@ -153,25 +155,30 @@ class PostController extends Controller
             'thumbnail.mimes'      => 'Thumbnail must be a JPG, PNG, or WebP image.',
             'thumbnail.max'        => 'Thumbnail must be 5 MB or smaller.',
             'thumbnail.dimensions' => 'Thumbnail must be at least 300 × 300 px (recommended 1080 × 1920 px).',
+            'client_id.required' => 'Please choose a client.',
+            'platforms.required' => 'Please choose at least one platform.',
+            'platforms.min'   => 'Please choose at least one platform.',
             'platforms.*.in'  => 'One or more selected platforms are invalid.',
+            'media.required'  => 'Please choose a video file for this post.',
             'media.min'       => $postType === 'carousel' ? 'Carousel posts require at least 2 images.' : 'Please upload a file.',
             'media.max'       => $postType === 'carousel' ? 'Carousel posts allow a maximum of 10 images.' : 'Only one file is allowed for this post type.',
             'media.*.max'     => $postType === 'video' ? 'Video must be 100 MB or smaller.' : 'Images must be 10 MB or smaller.',
-            'media.*.mimes'   => $postType === 'video' ? 'Video must be an MP4 or MOV file.' : 'Images must be JPG, PNG, or GIF.',
+            'media.*.mimes'   => $postType === 'video' ? 'Video must be an MP4 or MOV file.' : 'Images must be JPG, PNG, GIF, or WebP.',
+            'media.*.uploaded' => 'The file could not be uploaded. The connection may have dropped, or the file is too large for the server. Please try again.',
             'scheduled_at.after_or_equal' => 'Schedule date cannot be in the past.',
         ]);
 
         // Verify client exists and is active (defence against inspect-element bypass)
         $client = \App\Models\Client::where('id', $validated['client_id'])->where('status', 'active')->first();
         if (!$client) {
-            return back()->withErrors(['client_id' => 'The selected client is inactive or does not exist.'])->withInput();
+            throw ValidationException::withMessages(['client_id' => 'The selected client is inactive or does not exist.']);
         }
 
         // Require at least one platform message
         $messageFields = ['facebook_message','instagram_message','linkedin_message','twitter_message','tiktok_message','youtube_message'];
         $hasMessage = collect($messageFields)->contains(fn($f) => !empty($request->input($f)));
         if (!$hasMessage) {
-            return back()->withErrors(['facebook_message' => 'Please enter a caption for at least one platform.'])->withInput();
+            throw ValidationException::withMessages(['facebook_message' => 'Please enter a caption for at least one platform.']);
         }
 
         $validated['created_by'] = auth()->id();
@@ -196,6 +203,13 @@ class PostController extends Controller
             $this->storeThumbnail($post, $thumbnail);
         }
 
+
+        // The post forms submit through XHR (upload progress). Tell the page where to go; the success
+        // banner is flashed so the post page shows it, exactly like the normal redirect does.
+        if ($request->expectsJson()) {
+            session()->flash('success', 'Post created successfully');
+            return response()->json(['redirect' => route('posts.show', $post)]);
+        }
 
         return redirect()
             ->route('posts.show', $post)
@@ -233,12 +247,19 @@ class PostController extends Controller
     public function update(Request $request, Post $post)
     {
         if (!$post->canEdit()) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'This post cannot be edited in its current state.'], 403);
+            }
+
             return redirect()
                 ->route('posts.show', $post)
                 ->with('error', 'This post cannot be edited');
         }
 
-        $postType = $request->input('post_type', $post->post_type);
+        // The edit form shows the post type read-only: a post keeps the type it was created with. Locking it
+        // here also guarantees the replace-on-upload rule below can't be triggered by a request claiming another type.
+        $request->merge(['post_type' => $post->post_type]);
+        $postType = $post->post_type;
 
         $validated = $request->validate([
             'client_id'         => 'required|exists:clients,id',
@@ -270,13 +291,14 @@ class PostController extends Controller
             'event_end_date'    => 'nullable|date|after_or_equal:event_start_date',
             'event_start_time'  => 'nullable|string|max:10',
             'event_end_time'    => 'nullable|string|max:10',
-            'media'             => 'nullable|array|max:10',
+            // new files only: video / standard posts hold exactly one file (a new upload replaces it), carousels add up to 10
+            'media'             => ['nullable', 'array', $postType === 'carousel' ? 'max:10' : 'max:1'],
             'media.*'           => [
                 'bail', 'nullable', 'file',
                 $postType === 'video' ? 'max:102400' : 'max:10240',
                 $postType === 'video'
                     ? 'mimes:mp4,mov'
-                    : 'mimes:jpg,jpeg,png,gif',
+                    : 'mimes:jpg,jpeg,png,gif,webp',
             ],
             // Optional cover image for video posts + "remove current thumbnail" flag
             'thumbnail'         => self::THUMBNAIL_RULES,
@@ -285,9 +307,13 @@ class PostController extends Controller
             'thumbnail.mimes'      => 'Thumbnail must be a JPG, PNG, or WebP image.',
             'thumbnail.max'        => 'Thumbnail must be 5 MB or smaller.',
             'thumbnail.dimensions' => 'Thumbnail must be at least 300 × 300 px (recommended 1080 × 1920 px).',
+            'platforms.required' => 'Please choose at least one platform.',
+            'platforms.min'  => 'Please choose at least one platform.',
             'platforms.*.in' => 'One or more selected platforms are invalid.',
+            'media.max'      => $postType === 'carousel' ? 'You can add up to 10 images at a time.' : 'Only one file is allowed for this post type.',
             'media.*.max'    => $postType === 'video' ? 'Video must be 100 MB or smaller.' : 'Images must be 10 MB or smaller.',
-            'media.*.mimes'  => $postType === 'video' ? 'Video must be an MP4 or MOV file.' : 'Images must be JPG, PNG, or GIF.',
+            'media.*.mimes'  => $postType === 'video' ? 'Video must be an MP4 or MOV file.' : 'Images must be JPG, PNG, GIF, or WebP.',
+            'media.*.uploaded' => 'The file could not be uploaded. The connection may have dropped, or the file is too large for the server. Please try again.',
         ]);
 
         $thumbnail = $request->file('thumbnail');
@@ -295,9 +321,10 @@ class PostController extends Controller
 
         $post->update($validated);
 
-        // Handle new media uploads
+        // Handle new media uploads. Video and standard (single image) posts hold exactly one file, so a new upload
+        // REPLACES the current one (the old file is deleted); a carousel keeps adding images.
         if ($request->hasFile('media')) {
-            $this->handleMediaUploads($post, $request->file('media'));
+            $this->handleMediaUploads($post, $request->file('media'), $post->post_type !== 'carousel');
         }
 
         // Cover image (video posts only): a new upload replaces the old one,
@@ -308,6 +335,11 @@ class PostController extends Controller
             $this->storeThumbnail($post, $thumbnail);
         } elseif ($request->boolean('remove_thumbnail')) {
             $this->clearThumbnail($post);
+        }
+
+        if ($request->expectsJson()) {
+            session()->flash('success', 'Post updated successfully');
+            return response()->json(['redirect' => route('posts.show', $post)]);
         }
 
         return redirect()
@@ -480,8 +512,24 @@ class PostController extends Controller
         return back()->with('success', 'Post returned to client for review.');
     }
 
-    protected function handleMediaUploads(Post $post, array $files)
+    /**
+     * Store uploaded media for a post and return the PostMedia records that were created.
+     *
+     * $replaceExisting (edit page, single-file post types): the files the post had before are deleted from disk
+     * and the database, but only AFTER at least one new file is safely stored and recorded - a failed upload can
+     * never leave the post without its media.
+     */
+    protected function handleMediaUploads(Post $post, array $files, bool $replaceExisting = false): array
     {
+        // snapshot taken before anything new is added
+        $previous = $replaceExisting ? $post->media()->get() : collect();
+        $created  = [];
+
+        // new files go AFTER what the post already has (carousel "add more"); a brand-new post or a replace starts at 0
+        $firstOrder = ($replaceExisting || !$post->media()->exists())
+            ? 0
+            : (int) PostMedia::where('post_id', $post->id)->max('order') + 1;
+
         foreach ($files as $index => $file) {
 
             // 1. SAFETY CHECK: Stop if file failed to upload
@@ -497,15 +545,25 @@ class PostController extends Controller
             $path = $file->store($folder, 'public');
 
             // 4. Create Database Record
-            $post->media()->create([
+            $created[] = $post->media()->create([
                 'type'      => str_starts_with($file->getMimeType(), 'video') ? 'video' : 'image',
                 'file_path' => $path, // Saves as "uploads/posts/1/filename.jpg"
                 'file_name' => basename($path),
                 'file_size' => round($file->getSize() / 1024), // KB
                 'mime_type' => $file->getMimeType(),
-                'order'     => $index,
+                'order'     => $firstOrder + $index,
             ]);
         }
+
+        // 5. Replace: the new file is in place, now remove the old one(s)
+        if ($created) {
+            foreach ($previous as $old) {
+                Storage::disk('public')->delete($old->file_path);
+                $old->delete();
+            }
+        }
+
+        return $created;
     }
 
     /**
