@@ -23,7 +23,7 @@
     </div>
     @else
 
-    <form action="{{ route('posts.update', $post) }}" method="POST" enctype="multipart/form-data" x-data="postEditForm()" class="space-y-8">
+    <form action="{{ route('posts.update', $post) }}" method="POST" enctype="multipart/form-data" data-ajax-post-form data-posts-url="{{ route('posts.index') }}" x-data="postEditForm()" class="space-y-8">
         @csrf
         @method('PUT')
 
@@ -117,12 +117,27 @@
         </div>
         @endif
 
-        <!-- Add New Media -->
+        <!-- Add / replace media. Video and standard (single image) posts hold ONE file: a new upload replaces the current one. -->
+        @php
+            $isCarousel   = $post->post_type === 'carousel';
+            $hasCurrent   = $post->media->count() > 0;
+            $mediaHeading = $isCarousel
+                ? 'Add More Images'
+                : ($post->post_type === 'video'
+                    ? ($hasCurrent ? 'Replace Video' : 'Upload Video')
+                    : ($hasCurrent ? 'Replace Image' : 'Add Image'));
+        @endphp
         <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-8">
             <h2 class="text-xl font-bold text-gray-900 mb-2">
-                {{ $post->post_type === 'video' ? 'Replace / Add Video' : 'Add More Images' }}
+                {{ $mediaHeading }}
                 <span class="text-sm font-normal text-gray-500 ml-2">Optional</span>
             </h2>
+            @if($hasCurrent && !$isCarousel)
+            <p class="text-sm text-gray-600 mb-4">
+                Choose a new {{ $post->post_type === 'video' ? 'video' : 'image' }} to <strong>replace</strong> the current one.
+                The old file is deleted when you save.
+            </p>
+            @endif
 
             @if($post->post_type === 'video')
             <!-- Video specs banner -->
@@ -145,15 +160,21 @@
                 x-data="{
                     dragging: false,
                     files: [],
+                    error: '',
+                    warn: '',
+                    hasCurrent: {{ $hasCurrent ? 'true' : 'false' }},
                     addFiles(list) {
                         const f = Array.from(list)[0];
                         if (!f) return;
-                        if (f.size > 100 * 1024 * 1024) { alert('Video must be 100 MB or smaller.'); this.sync(); return; }
+                        if (window.PostMedia) window.PostMedia.clearServerError();
+                        const r = window.PostMedia ? window.PostMedia.checkVideo(f) : { ok: true };
+                        if (!r.ok) { this.error = r.message; this.warn = ''; this.files = []; this.sync(); return; }
+                        this.error = ''; this.warn = r.warning || '';
                         const url = URL.createObjectURL(f);
                         this.files = [{ name: f.name, size: this.fmt(f.size), preview: url, id: Date.now() }];
                         this.sync();
                     },
-                    remove() { this.files = []; this.sync(); },
+                    remove() { this.files = []; this.error = ''; this.warn = ''; if (window.PostMedia) window.PostMedia.clearServerError(); this.sync(); },
                     fmt(b) { return b > 1048576 ? (b/1048576).toFixed(1)+' MB' : (b/1024).toFixed(0)+' KB'; },
                     sync() {
                         const dt = new DataTransfer();
@@ -195,6 +216,7 @@
                             <div class="flex-1 min-w-0">
                                 <p class="text-sm font-semibold text-gray-900 truncate" x-text="f.name"></p>
                                 <p class="text-xs text-gray-500 mt-0.5" x-text="f.size"></p>
+                                <p x-show="hasCurrent" class="text-xs text-purple-700 mt-0.5">This replaces the current video when you save (the cover image below stays unless you change it).</p>
                             </div>
                             <button type="button" @click="remove()" class="flex items-center gap-1.5 px-3 py-2 bg-red-100 hover:bg-red-200 text-red-700 text-sm font-medium rounded-lg transition-colors flex-shrink-0">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -203,6 +225,9 @@
                         </div>
                     </template>
                 </div>
+                <p x-show="error" x-text="error" role="alert" style="display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;"></p>
+                <p x-show="warn &amp;&amp; files.length" x-text="warn" style="display:none;margin-top:8px;padding:8px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:13px;"></p>
+                <p data-error-for="media" role="alert" style="display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;"></p>
             </div>
 
             <!-- Optional video thumbnail (cover image) -->
@@ -210,13 +235,10 @@
 
             @else
             <!-- Image specs banner -->
-            @php
-                $isCarousel = $post->post_type === 'carousel';
-            @endphp
             <div class="mb-5 flex flex-wrap gap-3">
                 <span class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-[#b54c17] text-xs font-medium rounded-lg border border-orange-200">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                    JPG · PNG · WebP
+                    JPG · PNG · GIF · WebP
                 </span>
                 <span class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-[#b54c17] text-xs font-medium rounded-lg border border-orange-200">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
@@ -238,17 +260,31 @@
                 x-data="{
                     dragging: false,
                     files: [],
+                    multi: {{ $isCarousel ? 'true' : 'false' }},
+                    hasCurrent: {{ $hasCurrent ? 'true' : 'false' }},
                     addFiles(list) {
+                        const skipped = [];
+                        let picked = [];
                         Array.from(list).forEach(f => {
-                            if (!f.type.startsWith('image/')) return;
-                            if (f.size > 10 * 1024 * 1024) { alert(f.name + ' is over 10 MB and was skipped.'); this.sync(); return; }
+                            const chk = PostMedia.checkImage(f);
+                            if (!chk.ok) { skipped.push(chk.message); return; }
+                            if (f.size > 10 * 1024 * 1024) { skipped.push(f.name + ' is over 10 MB and was skipped.'); return; }
+                            picked.push(f);
+                        });
+                        // a standard post holds ONE image: only the first usable file counts and it replaces the current image
+                        if (!this.multi) { picked = picked.slice(0, 1); if (picked.length) this.files = []; }
+                        // carousel slide order = the order the files were chosen: every slot is reserved HERE, in that order, and the
+                        // preview is filled in when its reader finishes (readers finish in any order, which used to shuffle the slides)
+                        picked.forEach(f => {
+                            const id = Date.now() + Math.random();
+                            this.files.push({ name: f.name, size: this.fmt(f.size), preview: '', id: id, file: f });
                             const reader = new FileReader();
-                            reader.onload = e => {
-                                this.files.push({ name: f.name, size: this.fmt(f.size), preview: e.target.result, id: Date.now() + Math.random(), file: f });
-                                this.sync();
-                            };
+                            reader.onload = e => { const it = this.files.find(x => x.id === id); if (it) it.preview = e.target.result; };
                             reader.readAsDataURL(f);
                         });
+                        // sync() also drops every skipped file from the hidden input
+                        this.sync();
+                        if (skipped.length) alert(skipped.join('\n\n'));
                     },
                     remove(id) {
                         this.files = this.files.filter(f => f.id !== id);
@@ -286,8 +322,8 @@
                     <p class="text-base font-semibold text-gray-700 mb-1">Drop your image here</p>
                     <p class="text-sm text-gray-500 mb-3">or <span class="text-[#CD571B] font-medium">click to browse</span></p>
                     @endif
-                    <p class="text-xs text-gray-400 mt-2">JPG · PNG · WebP · Max 10 MB each</p>
-                    <input type="file" id="image-input" x-ref="imgInput" name="media[]" accept="image/*" {{ $isCarousel ? 'multiple' : '' }} hidden @change="addFiles($event.target.files)">
+                    <p class="text-xs text-gray-400 mt-2">JPG · PNG · GIF · WebP · Max 10 MB each</p>
+                    <input type="file" id="image-input" x-ref="imgInput" name="media[]" accept="image/jpeg,image/png,image/gif,image/webp" {{ $isCarousel ? 'multiple' : '' }} hidden @change="addFiles($event.target.files)">
                 </div>
 
                 <!-- Image Previews -->
@@ -295,6 +331,9 @@
                     <div class="flex items-center justify-between mb-3">
                         <p class="text-sm font-semibold text-gray-700">
                             <span x-text="files.length"></span> image(s) selected
+                            @if(!$isCarousel)
+                            <span x-show="hasCurrent" class="ml-2 text-xs font-medium text-[#b54c17]">— replaces the current image when you save</span>
+                            @endif
                         </p>
                         @if($isCarousel)
                         <button type="button" @click="$refs.imgInput.click()" class="text-xs text-[#CD571B] hover:underline font-medium">+ Add more</button>
@@ -303,7 +342,7 @@
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <template x-for="f in files" :key="f.id">
                             <div class="relative rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
-                                <div style="aspect-ratio:4/5;"><img :src="f.preview" class="w-full h-full object-cover"></div>
+                                <div style="aspect-ratio:4/5;"><img x-show="f.preview" :src="f.preview" class="w-full h-full object-cover"></div>
                                 <div class="p-2">
                                     <p class="text-xs text-gray-600 truncate font-medium" x-text="f.name"></p>
                                     <p class="text-xs text-gray-400" x-text="f.size"></p>
@@ -602,6 +641,18 @@
             </div>
         </div>
 
+        <!-- Server / upload errors: filled in by partials/post-form-uploader (or rendered here if the page was sent back without JS) -->
+        <div data-form-errors role="alert" style="{{ $errors->any() ? '' : 'display:none;' }}padding:14px 16px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;">
+            @if ($errors->any())
+                <strong>Your post was not saved. Please fix the following and try again:</strong>
+                <ul>
+                    @foreach ($errors->all() as $message)
+                        <li>{{ $message }}</li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+
         <!-- Action Buttons -->
         <div class="flex gap-4">
             <button
@@ -645,4 +696,6 @@ function postEditForm() {
     }
 }
 </script>
+
+@include('partials.post-form-uploader')
 @endsection
