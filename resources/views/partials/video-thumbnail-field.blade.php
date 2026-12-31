@@ -111,6 +111,7 @@
 
     <p x-show="error" x-text="error" class="mt-2 text-sm text-red-600" style="display:none;"></p>
     @error('thumbnail')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
+    <p data-error-for="thumbnail" role="alert" style="display:none;margin-top:8px;padding:10px 12px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:14px;"></p>
 </div>
 
 @once
