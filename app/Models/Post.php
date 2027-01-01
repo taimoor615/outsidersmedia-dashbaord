@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\HideDemoScope;
+use App\Support\DemoContext;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -85,7 +87,22 @@ class Post extends Model
         return $this->hasMany(PostFeedback::class)->latest();
     }
 
+    // Demo Mode: statistics screens hide the demo client's posts (inert unless the request asks for it)
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new HideDemoScope);
+    }
+
     // Scopes
+
+    // Demo Mode: everything except the demo client's posts (use on statistics and publishing queries)
+    public function scopeReal($query)
+    {
+        HideDemoScope::constrain($query, $this);
+
+        return $query;
+    }
+
     public function scopeDraft($query)
     {
         return $query->where('status', 'draft');
@@ -122,6 +139,13 @@ class Post extends Model
     }
 
     // Helper methods
+
+    // Demo Mode: does this post belong to the public demo client (a deleted one included)?
+    public function isDemo(): bool
+    {
+        return in_array((int) $this->client_id, app(DemoContext::class)->demoClientIds(), true);
+    }
+
     public function isPendingApproval(): bool
     {
         return $this->status === 'pending_approval';

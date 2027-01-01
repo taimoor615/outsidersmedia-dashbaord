@@ -18,7 +18,11 @@
 
             <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                 <div>
-                    <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">{{ $client->name }}</h1>
+                    <h1 class="text-2xl sm:text-3xl font-bold text-gray-900">{{ $client->name }}
+                        @if($client->is_demo)
+                        <span class="align-middle ml-2 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold" style="background:#EDE9FE;color:#5B21B6;">Demo</span>
+                        @endif
+                    </h1>
                     <p class="mt-1 sm:mt-2 text-gray-600 text-sm sm:text-base">{{ $client->email }}</p>
                 </div>
                 <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
@@ -32,7 +36,7 @@
                         <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
                         </svg>
-                        Client View
+                        {{ $client->is_demo ? 'Open Demo' : 'Client View' }}
                     </a>
                 </div>
             </div>
@@ -44,6 +48,16 @@
                 <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
             </svg>
             <span class="text-sm">{{ session('success') }}</span>
+        </div>
+        @endif
+
+        @if($client->is_demo)
+        <div class="mb-6 p-4 rounded-xl text-sm" style="background:#FEF3EC;border:1px solid #F5C4A0;color:#7c2d12;">
+            <strong>Demo client.</strong> Its portal is the public, simulated demo at
+            <a href="{{ route('demo.show') }}" target="_blank" class="underline font-semibold">{{ route('demo.show') }}</a>.
+            Posts you send to this client appear there (drafts stay private). Visitors' clicks are never saved, no emails or notifications are sent,
+            and this client's posts are left out of dashboards and analytics. They cannot be approved, scheduled or published.
+            Set the account to Inactive to take the demo offline.
         </div>
         @endif
 
@@ -287,13 +301,15 @@
                  * Detect URLs in free-form text and wrap them in clickable <a> tags.
                  * Safe: e() escapes all HTML first, then we inject only our own <a> tags.
                  */
-                function linkifyText(string $text): string {
-                    $escaped = e($text);
-                    return preg_replace(
-                        '/(https?:\/\/[^\s<>"\']+)/i',
-                        '<a href="$1" target="_blank" rel="noopener" class="text-[#CD571B] hover:underline break-all">$1</a>',
-                        $escaped
-                    );
+                if (! function_exists('linkifyText')) {
+                    function linkifyText(string $text): string {
+                        $escaped = e($text);
+                        return preg_replace(
+                            '/(https?:\/\/[^\s<>"\']+)/i',
+                            '<a href="$1" target="_blank" rel="noopener" class="text-[#CD571B] hover:underline break-all">$1</a>',
+                            $escaped
+                        );
+                    }
                 }
                 @endphp
 

@@ -330,6 +330,12 @@
 <script>
 const teamPostDates = @json($calendarPosts);
 
+// Client names, captions and statuses are text (captions can be edited by clients on the public portal):
+// escape them before they go into HTML.
+function escapeTeamHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+}
+
 window.renderTeamCalendar = function(month, year) {
     const grid = document.getElementById('teamCalGrid');
     if (!grid) return;
@@ -373,11 +379,11 @@ window.renderTeamCalendar = function(month, year) {
                 dayPosts.map(p => `
                     <div class="p-3 border rounded-xl text-sm text-gray-800 flex items-start justify-between gap-2" style="background:#FEF3EC;border-color:#F5C4A0;">
                         <div>
-                            <span class="font-semibold" style="color:#CD571B;">${p.client}</span>
+                            <span class="font-semibold" style="color:#CD571B;">${escapeTeamHtml(p.client)}</span>
                             <span class="mx-1 text-gray-400">·</span>
-                            <span>${p.title.substring(0,70)}${p.title.length>70?'...':''}</span>
+                            <span>${escapeTeamHtml(p.title.substring(0,70))}${p.title.length>70?'...':''}</span>
                         </div>
-                        <span class="text-xs capitalize whitespace-nowrap" style="color:#CD571B;">${p.status.replace(/_/g,' ')}</span>
+                        <span class="text-xs capitalize whitespace-nowrap" style="color:#CD571B;">${escapeTeamHtml(p.status.replace(/_/g,' '))}</span>
                     </div>
                 `).join('');
         });

@@ -50,6 +50,12 @@
     </div>
     @endif
 
+    @if(session('error'))
+    <div class="p-4 bg-red-50 border border-red-200 text-red-800 rounded-xl">
+        {{ session('error') }}
+    </div>
+    @endif
+
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         <!-- Main Content -->
@@ -277,7 +283,7 @@
                     <div>
                         <p class="text-gray-500 mb-1">Client</p>
                         @if($post->client)
-                        <a href="{{ route('clients.show', $post->client) }}" class="font-medium text-[#CD571B] hover:text-[#b54c17]">{{ $post->client->name }}</a>
+                        <a href="{{ route('clients.show', $post->client) }}" class="font-medium text-[#CD571B] hover:text-[#b54c17]">{{ $post->client->name }}</a>@if($post->client->is_demo) <span class="ml-1 px-2 py-0.5 rounded-full text-xs font-semibold" style="background:#EDE9FE;color:#5B21B6;">Demo</span> @endif
                         @else
                         <span class="font-medium text-gray-500">Unknown Client</span>
                         @endif

@@ -72,7 +72,7 @@
                     <select name="client_id" class="posts-filter-select w-full rounded-xl border-gray-300 text-sm py-2.5 focus:ring-2 focus:ring-[#CD571B]/30 focus:border-[#CD571B] bg-gray-50/50">
                         <option value="">All clients</option>
                         @foreach($clients as $c)
-                        <option value="{{ $c->id }}" {{ request('client_id') == $c->id ? 'selected' : '' }}>{{ $c->name }}</option>
+                        <option value="{{ $c->id }}" {{ request('client_id') == $c->id ? 'selected' : '' }}>{{ $c->name }}{{ $c->is_demo ? ' (Demo)' : '' }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -138,7 +138,38 @@
             <div class="relative h-48 bg-gradient-to-br from-gray-100 to-gray-200">
                 @if($post->media->count() > 0)
                     @php($firstMedia = $post->media->first())
-                    @if($firstMedia->isImage())
+                    @if($post->post_type === 'carousel' && $post->media->count() > 1)
+                    {{-- Carousel: swipe / arrows / dots through every image. Images after the first load lazily,
+                         when they are first shown. Inline styles: the compiled CSS only has classes used before. --}}
+                    <div class="absolute inset-0 select-none" style="overflow:hidden;touch-action:pan-y;"
+                         x-data="{ i: 0, n: {{ $post->media->count() }}, x0: null,
+                                   go(step) { this.i = (this.i + step + this.n) % this.n } }"
+                         @touchstart.passive="x0 = $event.touches[0].clientX"
+                         @touchend="if (x0 !== null) { const dx = $event.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); x0 = null }"
+                         @keydown.arrow-right.prevent="go(1)" @keydown.arrow-left.prevent="go(-1)"
+                         tabindex="0" role="region" aria-roledescription="carousel" aria-label="Carousel images">
+                        @foreach($post->media as $slide)
+                        <img src="{{ $slide->url }}" alt="Carousel image {{ $loop->iteration }} of {{ $loop->count }}"
+                             class="absolute inset-0 w-full h-full object-cover" draggable="false"
+                             x-show="i === {{ $loop->index }}" @unless($loop->first) style="display:none;" loading="lazy" @endunless>
+                        @endforeach
+                        <button type="button" aria-label="Previous image" @click.prevent.stop="go(-1)"
+                                style="position:absolute;left:8px;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:9999px;background:rgba(0,0,0,0.45);color:#fff;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                        </button>
+                        <button type="button" aria-label="Next image" @click.prevent.stop="go(1)"
+                                style="position:absolute;right:8px;top:50%;transform:translateY(-50%);width:32px;height:32px;border-radius:9999px;background:rgba(0,0,0,0.45);color:#fff;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        </button>
+                        <div style="position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;gap:6px;">
+                            @foreach($post->media as $slide)
+                            <button type="button" aria-label="Show image {{ $loop->iteration }}" @click.prevent.stop="i = {{ $loop->index }}"
+                                    style="width:8px;height:8px;padding:0;border:0;border-radius:9999px;cursor:pointer;box-shadow:0 0 2px rgba(0,0,0,0.6);"
+                                    :style="{ background: i === {{ $loop->index }} ? '#fff' : 'rgba(255,255,255,0.5)' }"></button>
+                            @endforeach
+                        </div>
+                    </div>
+                    @elseif($firstMedia->isImage())
                     <img src="{{ $firstMedia->url }}" alt="Post media" class="w-full h-full object-cover">
                     @else
                     {{-- Uploaded cover image, else a placeholder. Never a <video> in the grid (that downloads the start of every
@@ -186,7 +217,7 @@
                         {{ substr($post->client?->name ?? 'NA', 0, 2) }}
                     </div>
                     <div>
-                        <p class="font-semibold text-gray-900">{{ $post->client?->name ?? 'Unknown Client' }}</p>
+                        <p class="font-semibold text-gray-900">{{ $post->client?->name ?? 'Unknown Client' }}@if($post->client?->is_demo) <span class="ml-1 px-2 py-0.5 rounded-full text-xs font-semibold" style="background:#EDE9FE;color:#5B21B6;">Demo</span> @endif</p>
                         <p class="text-xs text-gray-500">{{ $post->created_at->format('M d, Y') }}</p>
                     </div>
                 </div>

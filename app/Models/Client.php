@@ -2,8 +2,11 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\HideDemoScope;
+use App\Support\DemoContext;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -43,6 +46,7 @@ class Client extends Model
         'network_links',
         'content_mix',
         'status',
+        'is_demo',
         'created_by',
         'share_token',
     ];
@@ -57,6 +61,7 @@ class Client extends Model
         'network_links' => 'array',
         'share_third_party_content' => 'boolean',
         'needs_approval' => 'boolean',
+        'is_demo' => 'boolean',
         'content_mix' => 'array',
     ];
 
@@ -78,15 +83,32 @@ class Client extends Model
         });
     }
 
+    // Demo Mode: statistics screens hide the demo client (inert unless the request asks for it)
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new HideDemoScope);
+
+        // the request's cached list of demo client ids must follow any change to the clients
+        $forgetDemoIds = fn () => app(DemoContext::class)->forgetDemoClientIds();
+        static::saved($forgetDemoIds);
+        static::deleted($forgetDemoIds);
+        static::restored($forgetDemoIds);
+        static::forceDeleted($forgetDemoIds);
+    }
+
     // Check if client is active
     public function isActive(): bool
     {
         return $this->status === 'active';
     }
 
-    // Get share URL
+    // Get share URL (the demo client has one permanent public address instead of a token link)
     public function getShareUrlAttribute(): string
     {
+        if ($this->is_demo) {
+            return route('demo.show');
+        }
+
         return route('client.view', ['token' => $this->share_token]);
     }
 
@@ -94,6 +116,42 @@ class Client extends Model
     public function scopeActive($query)
     {
         return $query->where('status', 'active');
+    }
+
+    // Demo Mode: only the demo client
+    public function scopeDemo($query)
+    {
+        return $query->where($this->qualifyColumn('is_demo'), true);
+    }
+
+    // Demo Mode: everything except the demo client (use on statistics and publishing queries)
+    public function scopeReal($query)
+    {
+        HideDemoScope::constrain($query, $this);
+
+        return $query;
+    }
+
+    // The client the public /demo page shows, or null when there is none or it was switched off (inactive)
+    public static function activeDemo(): ?self
+    {
+        try {
+            return static::query()->demo()->where('status', 'active')->first();
+        } catch (QueryException $e) {
+            // The new code is live but the migration has not run yet (1054 = unknown column): there is no
+            // demo client yet, so /demo shows its "not available" page instead of an error page.
+            if (($e->errorInfo[1] ?? null) === 1054) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    // A client with scheduled or published posts must never be turned into the public demo
+    public function hasLivePosts(): bool
+    {
+        return $this->posts()->whereIn('status', ['scheduled', 'published'])->exists();
     }
 
     // Get plan details
@@ -111,5 +169,10 @@ class Client extends Model
     public function posts(): HasMany
     {
         return $this->hasMany(Post::class);
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(ClientNote::class);
     }
 }

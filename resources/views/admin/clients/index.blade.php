@@ -121,6 +121,9 @@
                                 {{ ucfirst($client->status) }}
                             </span>
                             @endif
+                            @if($client->is_demo)
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold" style="background:#EDE9FE;color:#5B21B6;">Demo</span>
+                            @endif
                         </div>
                     </div>
 

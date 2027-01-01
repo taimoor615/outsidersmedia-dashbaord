@@ -11,7 +11,9 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Artisan::command('posts:publish-scheduled', function () {
-    $due = Post::where('status', 'scheduled')
+    // real(): the public demo client's posts are never published (Demo Mode)
+    $due = Post::real()
+        ->where('status', 'scheduled')
         ->whereNotNull('scheduled_at')
         ->where('scheduled_at', '<=', now())
         ->get();
