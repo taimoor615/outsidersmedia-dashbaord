@@ -422,6 +422,11 @@ class PostController extends Controller
             abort(403, 'Only administrators can approve posts.');
         }
 
+        // Demo Mode: the public demo's posts never move toward publishing
+        if ($post->isDemo()) {
+            return back()->with('error', "Demo posts can't be approved, scheduled or published.");
+        }
+
         if ($post->status !== 'pending_approval') {
             return back()->with('error', 'Only posts pending approval can be approved.');
         }
@@ -451,6 +456,11 @@ class PostController extends Controller
     {
         if (!auth()->user()->isAdmin()) {
             abort(403, 'Only administrators can schedule posts.');
+        }
+
+        // Demo Mode: the public demo's posts never move toward publishing
+        if ($post->isDemo()) {
+            return back()->with('error', "Demo posts can't be approved, scheduled or published.");
         }
 
         if ($post->status !== 'approved') {
@@ -486,6 +496,11 @@ class PostController extends Controller
     {
         if (!auth()->user()->isAdmin()) {
             abort(403, 'Only administrators can return posts to client.');
+        }
+
+        // Demo Mode: the public demo's posts stay exactly as the team left them
+        if ($post->isDemo()) {
+            return back()->with('error', "Demo posts can't be approved, scheduled or published.");
         }
 
         $request->validate([

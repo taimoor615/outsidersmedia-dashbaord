@@ -17,6 +17,13 @@ class SocialPublishService
      */
     public function publish(Post $post): bool
     {
+        // Demo Mode: the public demo's posts are never published (second line of defence; the
+        // scheduler already leaves them out and staff cannot schedule them).
+        if ($post->isDemo()) {
+            Log::warning("SocialPublishService: Post #{$post->id} belongs to the demo client, skipping.");
+            return false;
+        }
+
         if ($post->status !== 'scheduled') {
             Log::warning("SocialPublishService: Post #{$post->id} is not scheduled, skipping.");
             return false;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\HideDemoScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,20 @@ class PostFeedback extends Model
     protected $casts = [
         'is_client_feedback' => 'boolean',
     ];
+
+    // Demo Mode: statistics screens hide feedback on the demo client's posts (inert unless the request asks for it)
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new HideDemoScope);
+    }
+
+    // Demo Mode: everything except feedback on the demo client's posts
+    public function scopeReal($query)
+    {
+        HideDemoScope::constrain($query, $this);
+
+        return $query;
+    }
 
     public function post(): BelongsTo
     {

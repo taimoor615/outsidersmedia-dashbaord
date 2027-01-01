@@ -9,6 +9,7 @@ use App\Http\Controllers\PostController;
 use App\Http\Controllers\VerificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ClientPortalController;
+use App\Http\Controllers\DemoPortalController;
 use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\NotificationController;
@@ -64,8 +65,8 @@ Route::middleware(['auth'])->prefix('profile')->name('profile.')->group(function
 
 // Admin Only Routes
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
-    Route::get('/dashboard', [App\Http\Controllers\Admin\DashboardController::class, 'index'])->name('dashboard');
-    Route::get('/analytics', [App\Http\Controllers\Admin\AnalyticsController::class, 'index'])->name('analytics.index');
+    Route::get('/dashboard', [App\Http\Controllers\Admin\DashboardController::class, 'index'])->middleware('demo.exclude')->name('dashboard');
+    Route::get('/analytics', [App\Http\Controllers\Admin\AnalyticsController::class, 'index'])->middleware('demo.exclude')->name('analytics.index');
 
     // Team Management (Admin Only)
     Route::resource('team', TeamController::class);
@@ -75,7 +76,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 
 // Team Dashboard Route
 Route::middleware(['auth', 'team'])->prefix('team')->name('team.')->group(function () {
-    Route::get('/dashboard', [App\Http\Controllers\Team\DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard', [App\Http\Controllers\Team\DashboardController::class, 'index'])->middleware('demo.exclude')->name('dashboard');
 });
 
 // Shared Routes (Both Admin and Team can access)
@@ -112,18 +113,23 @@ Route::middleware(['auth', 'team'])->group(function () {
     Route::delete('post-media/{media}', [PostController::class, 'deleteMedia'])->name('post-media.delete');
 
     // Calendar (Admin: all posts; Team: own posts)
-    Route::get('/calendar', [CalendarController::class, 'index'])->name('calendar.index');
-    Route::get('/calendar/events', [CalendarController::class, 'events'])->name('calendar.events');
+    Route::get('/calendar', [CalendarController::class, 'index'])->middleware('demo.exclude')->name('calendar.index');
+    Route::get('/calendar/events', [CalendarController::class, 'events'])->middleware('demo.exclude')->name('calendar.events');
 
     // Client Feedback (Admin: all feedback; Team: feedback on own posts)
-    Route::get('/feedback', [FeedbackController::class, 'index'])->name('feedback.index');
+    Route::get('/feedback', [FeedbackController::class, 'index'])->middleware('demo.exclude')->name('feedback.index');
 });
 
 // Video Streaming — public route, no auth required.
 // Works for both authenticated admin/team views and the client portal.
 // Sends proper Accept-Ranges + Content-Range headers so browser seeking works.
 Route::get('/media/stream/{media}', [App\Http\Controllers\VideoStreamController::class, 'stream'])
+    ->middleware('signed:relative')   // links come from PostMedia::stream_url; an unsigned id is refused (403)
     ->name('media.stream');
+
+// Demo Mode: the public, simulated demo of the client portal. One permanent address, no token.
+// Its buttons post to the client.* routes below, which hand the demo client to App\Services\DemoSimulator.
+Route::get('/demo', [DemoPortalController::class, 'show'])->middleware('throttle:demo')->name('demo.show');
 
 // Client Portal Routes (Public - no auth required)
 Route::prefix('client')->name('client.')->group(function () {

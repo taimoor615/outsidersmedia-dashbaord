@@ -9,7 +9,9 @@ use App\Models\Client;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ClientController extends Controller
 {
@@ -120,24 +122,35 @@ class ClientController extends Controller
         $validated['share_third_party_content'] = $request->input('share_third_party_content') === '1';
         $validated['needs_approval'] = $request->has('needs_approval');
 
-        $client = Client::create($validated);
-
-        // Send welcome email to client
-        try {
-            Mail::to($client->email)->send(new ClientWelcome($client));
-        } catch (\Exception $e) {
-            // Non-fatal: log but don't block the redirect
-            \Log::error('Client welcome email failed: ' . $e->getMessage());
+        // Demo Mode (admin only): this client becomes the public, simulated demo at /demo.
+        // Only written when switched on (the column defaults to off), so creating an ordinary client never
+        // touches the column, which also keeps client creation working in the seconds before the migration runs.
+        if ($request->boolean('is_demo')) {
+            $this->guardDemoSwitchOn($request);
+            $validated['is_demo'] = true;
         }
 
-        // Notify all admins
-        try {
-            $admins = User::where('role', 'admin')->get();
-            foreach ($admins as $admin) {
-                Mail::to($admin->email)->send(new NewClientNotification($client, auth()->user()));
+        $client = Client::create($validated);
+
+        // The demo client has a dummy address and nobody needs an alert about it: no emails at all
+        if (! $client->is_demo) {
+            // Send welcome email to client
+            try {
+                Mail::to($client->email)->send(new ClientWelcome($client));
+            } catch (\Exception $e) {
+                // Non-fatal: log but don't block the redirect
+                \Log::error('Client welcome email failed: ' . $e->getMessage());
             }
-        } catch (\Exception $e) {
-            \Log::error('Admin new-client notification email failed: ' . $e->getMessage());
+
+            // Notify all admins
+            try {
+                $admins = User::where('role', 'admin')->get();
+                foreach ($admins as $admin) {
+                    Mail::to($admin->email)->send(new NewClientNotification($client, auth()->user()));
+                }
+            } catch (\Exception $e) {
+                \Log::error('Admin new-client notification email failed: ' . $e->getMessage());
+            }
         }
 
         return redirect()
@@ -219,6 +232,26 @@ class ClientController extends Controller
         $validated['share_third_party_content'] = $request->input('share_third_party_content') === '1';
         $validated['needs_approval'] = $request->has('needs_approval');
 
+        // Demo Mode (admin only). Only admins' forms send the field; anything else leaves the flag alone.
+        if ($request->has('is_demo')) {
+            $wantsDemo = $request->boolean('is_demo');
+
+            if ($wantsDemo !== (bool) $client->is_demo) {
+                if ($wantsDemo) {
+                    $this->guardDemoSwitchOn($request, $client);
+                } elseif (! auth()->user()->isAdmin()) {
+                    throw ValidationException::withMessages(['is_demo' => 'Only administrators can switch Demo Mode off.']);
+                }
+
+                $validated['is_demo'] = $wantsDemo;
+
+                // The demo page prints the client's token in every form of a public page. Whichever way the
+                // switch goes, the old token must stop working: a demo token must never become a live portal
+                // key, and the token of a real client (mailed to them) must not stay valid for the public demo.
+                $validated['share_token'] = Str::random(16);
+            }
+        }
+
         $client->update($validated);
 
         return redirect()
@@ -259,6 +292,42 @@ class ClientController extends Controller
         $client->update(['content_mix' => $validated['content_mix']]);
 
         return back()->with('success', 'Content mix updated.');
+    }
+
+    /**
+     * Demo Mode may only be switched on by an admin, for one client at a time, and never for a client that
+     * already has scheduled or published posts. Everything the demo shows is public at /demo (every post
+     * except drafts, and every note), so an existing client that has any of that must be confirmed explicitly
+     * (the edit form's "I understand" box); a brand-new client has nothing to expose.
+     */
+    private function guardDemoSwitchOn(Request $request, ?Client $client = null): void
+    {
+        if (! auth()->user()->isAdmin()) {
+            throw ValidationException::withMessages(['is_demo' => 'Only administrators can switch Demo Mode on.']);
+        }
+
+        $otherDemoExists = Client::demo()
+            ->when($client, fn ($query) => $query->where('id', '!=', $client->id))
+            ->exists();
+
+        if ($otherDemoExists) {
+            throw ValidationException::withMessages(['is_demo' => 'Only one demo client is allowed. Switch Demo Mode off on the current demo client first.']);
+        }
+
+        if (! $client) {
+            return;
+        }
+
+        if ($client->hasLivePosts()) {
+            throw ValidationException::withMessages(['is_demo' => 'This client has scheduled or published posts, so it cannot become the public demo. Create a new client for the demo instead.']);
+        }
+
+        $posts = $client->posts()->where('status', '!=', 'draft')->count();
+        $notes = $client->notes()->count();
+
+        if ($posts + $notes > 0 && ! $request->boolean('confirm_public')) {
+            throw ValidationException::withMessages(['is_demo' => "This client already has {$posts} post(s) sent to the client and {$notes} note(s). They would all become public at " . url('/demo') . '. Tick the confirmation box under Demo Mode to continue, or create a new client for the demo instead.']);
+        }
     }
 
     /**

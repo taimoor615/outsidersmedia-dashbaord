@@ -539,6 +539,30 @@
                 </div>
             </div>
 
+            @if(auth()->user()->isAdmin())
+            <!-- DEMO MODE (admin only) -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-8">
+                <h2 class="text-xl font-bold text-gray-900 mb-2">Demo Mode</h2>
+                <p class="text-sm text-gray-500 mb-4">Turn this client into the public sales demo of the client portal, shown at <span class="font-semibold text-gray-700">{{ url('/demo') }}</span>.</p>
+
+                <input type="hidden" name="is_demo" value="0">
+                <label class="flex items-start p-4 bg-orange-50 border border-orange-200 rounded-lg cursor-pointer">
+                    <input
+                        type="checkbox"
+                        name="is_demo"
+                        value="1"
+                        {{ old('is_demo') ? 'checked' : '' }}
+                        class="mt-0.5 w-4 h-4 text-[#CD571B] border-gray-300 rounded focus:ring-[#CD571B]"
+                    >
+                    <span class="ml-3 text-sm">
+                        <span class="block font-medium text-gray-900">Make this the demo client</span>
+                        <span class="block text-gray-600 mt-1">Visitors can try approvals, feedback, suggested edits and date changes, but nothing they do is saved and it resets on refresh. No emails or notifications are sent, its posts are never scheduled or published, and they are left out of dashboards and analytics. Only one demo client can exist.</span>
+                    </span>
+                </label>
+                @error('is_demo')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
+            </div>
+            @endif
+
             <!-- Submit Buttons -->
             <div class="flex gap-4">
                 <button

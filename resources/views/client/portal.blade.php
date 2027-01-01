@@ -16,6 +16,9 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    @if($isDemo ?? false)
+    <meta name="robots" content="noindex, nofollow">
+    @endif
     <link rel="icon" type="image/png" href="/images/favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="/images/favicon.svg" />
     <link rel="shortcut icon" href="/images/favicon.ico" />
@@ -75,10 +78,26 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
 
     <div class="max-w-[600px] mx-auto px-4 pt-8 pb-5">
 
+        @if($isDemo ?? false)
+        {{-- Demo Mode banner: the visitor must always know nothing here is saved --}}
+        <div class="mb-4 p-3 rounded-xl flex items-center justify-between gap-3 text-sm" style="background:#FEF3EC;border:1px solid #F5C4A0;color:#7c2d12;">
+            <span><strong>Demo mode.</strong> Try any button. Nothing you do here is saved, and refreshing the page resets everything.</span>
+            <a href="{{ route('demo.show') }}" class="font-semibold underline whitespace-nowrap" style="color:#CD571B;">Reset demo</a>
+        </div>
+        @endif
+
         @if(session('success'))
         <div class="mb-4 p-3 bg-green-50 border border-green-200 text-green-800 rounded-xl flex items-center gap-2 text-sm">
             <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
             <span>{{ session('success') }}</span>
+        </div>
+        @endif
+
+        {{-- Refusals and validation problems: without this a rejected click just reloaded the page silently --}}
+        @if(session('error') || $errors->any())
+        <div class="mb-4 p-3 bg-red-50 border border-red-200 text-red-800 rounded-xl flex items-start gap-2 text-sm" role="alert">
+            <svg class="w-4 h-4 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/></svg>
+            <span>{{ session('error') ?: $errors->first() }}</span>
         </div>
         @endif
 
@@ -140,7 +159,7 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
                 <button @click="filterPosts = 'approved'"
                     class="cursor-pointer px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap border transition"
                     :style="filterPosts==='approved' ? 'background:#059669;color:#fff;border-color:#059669' : 'background:#fff;color:#374151;border-color:#e5e7eb'">
-                    Approved ({{ $posts->whereIn('status', ['approved','scheduled'])->count() }})
+                    Approved ({{ $posts->whereIn('status', ['pending_approval','approved','scheduled'])->count() }})
                 </button>
             </div>
 
@@ -151,12 +170,14 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
                     class="bg-white rounded-2xl shadow-sm border border-gray-200 {{ $post->post_type === 'video' ? '' : 'overflow-hidden' }}"
                     x-show="filterPosts === 'all' ||
                             (filterPosts === 'pending' && '{{ $post->status }}' === 'pending_client') ||
-                            (filterPosts === 'approved' && ('{{ $post->status }}' === 'approved' || '{{ $post->status }}' === 'scheduled'))"
+                            (filterPosts === 'approved' && ['pending_approval', 'approved', 'scheduled'].includes('{{ $post->status }}'))"
                     x-cloak
                 >
                     <!-- Image -->
                     @if($post->media->count() > 0)
-                    <div class="w-full bg-gray-100 overflow-hidden">
+                    {{-- block form on purpose: an inline php directive here would swallow everything up to the next endphp --}}
+                    @php $mediaIsVideo = $post->post_type === 'video' || ($post->post_type !== 'carousel' && ! $post->media->first()->isImage()); @endphp
+                    <div class="w-full bg-gray-100 overflow-hidden {{ $mediaIsVideo ? 'py-4 rounded-t-2xl' : '' }}">
                         @if($post->post_type === 'carousel')
                         {{-- Carousel: 4:5 portrait (1080×1350) --}}
                         <div class="swiper miniCarousel-{{ $post->id }}" style="aspect-ratio:4/5;">
@@ -770,7 +791,20 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
         });
 
         // Calendar
-        const postDates = @json($posts->whereNotNull('scheduled_at')->map(function($p){ return ['date' => $p->scheduled_at->format('Y-m-d'), 'title' => $p->facebook_message ?: $p->instagram_message ?: 'Post', 'status' => $p->status]; })->values());
+        @php
+            // Built first and passed as ONE variable on purpose: the json directive splits its argument at
+            // commas, so a long inline expression silently lost the safe encoding options (< > & ' " escaped).
+            $calendarData = $posts->whereNotNull('scheduled_at')->map(fn ($p) => [
+                'date' => $p->scheduled_at->format('Y-m-d'),
+                'title' => $p->facebook_message ?: $p->instagram_message ?: 'Post',
+                'status' => $p->status,
+            ])->values();
+        @endphp
+        const postDates = @json($calendarData);
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+        }
 
         window.renderCalendar = function(month, year) {
             const grid = document.getElementById('calGrid');
@@ -802,10 +836,11 @@ x-init="$watch('calMonth', function(v){ if(view==='calendar') $nextTick(function
                 btn.addEventListener('click', () => {
                     const c = document.getElementById('calDayPosts');
                     if (!dayPosts.length) { c.innerHTML = '<p class="text-sm text-gray-400 text-center py-2">No posts on this day.</p>'; return; }
+                    // captions and statuses are text: escape them before they go into HTML
                     c.innerHTML = `<p class="text-xs font-semibold text-gray-500 mb-2">${dateStr}</p>` +
                         dayPosts.map(p => `<div class="p-3 border rounded-xl text-sm" style="background:#FEF3EC;border-color:#F5C4A0;">
-                            <span class="font-medium text-gray-800">${p.title.substring(0,80)}${p.title.length>80?'...':''}</span>
-                            <span class="ml-2 text-xs capitalize" style="color:#CD571B;">${p.status.replace(/_/g,' ')}</span>
+                            <span class="font-medium text-gray-800">${escapeHtml(p.title.substring(0,80))}${p.title.length>80?'...':''}</span>
+                            <span class="ml-2 text-xs capitalize" style="color:#CD571B;">${escapeHtml(p.status.replace(/_/g,' '))}</span>
                         </div>`).join('');
                 });
                 grid.appendChild(btn);

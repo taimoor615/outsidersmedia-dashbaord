@@ -35,7 +35,7 @@
                     >
                         <option value="">Choose a client...</option>
                         @foreach($clients as $client)
-                        <option value="{{ $client->id }}">{{ $client->name }}</option>
+                        <option value="{{ $client->id }}">{{ $client->name }}{{ $client->is_demo ? ' (Demo)' : '' }}</option>
                         @endforeach
                     </select>
                     @error('client_id')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror
